@@ -1,0 +1,259 @@
+// Prisma Schema for Táchira Noticias
+// Run: npx prisma migrate dev --name init
+// Seed: npx prisma db seed
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── Articles ────────────────────────────────────
+
+model Article {
+  id          String   @id @default(cuid())
+  title       String
+  slug        String   @unique
+  summary     String
+  content     String
+  imageUrl    String
+  videoUrl    String?
+  sourceName  String
+  sourceUrl   String
+  author      String
+  isBreaking  Boolean  @default(false)
+  isVideo     Boolean  @default(false)
+  status      ArticleStatus @default(imported)
+  publishedAt DateTime
+  importedAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  categoryId  String
+  category    Category @relation(fields: [categoryId], references: [id])
+
+  tags        ArticleTag[]
+  aiSummary   AISummary?
+  savedBy     SavedArticle[]
+
+  @@index([categoryId])
+  @@index([status])
+  @@index([publishedAt])
+  @@index([slug])
+}
+
+enum ArticleStatus {
+  draft
+  imported
+  summarized
+  published
+  archived
+  rejected
+  duplicate
+  error
+}
+
+// ─── Categories ──────────────────────────────────
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  description String
+  icon        String
+  color       String
+  articles    Article[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+// ─── Tags ────────────────────────────────────────
+
+model Tag {
+  id        String       @id @default(cuid())
+  name      String       @unique
+  slug      String       @unique
+  articles  ArticleTag[]
+  createdAt DateTime     @default(now())
+}
+
+model ArticleTag {
+  articleId String
+  tagId     String
+  article   Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+  tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([articleId, tagId])
+}
+
+// ─── News Sources ────────────────────────────────
+
+model NewsSource {
+  id        String   @id @default(cuid())
+  name      String
+  url       String   @unique
+  logoUrl   String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ─── AI Summaries ────────────────────────────────
+
+model AISummary {
+  id                   String   @id @default(cuid())
+  summary              String
+  tags                 String[] // Array of extracted tags
+  category             String
+  alternativeHeadlines String[]
+  seoDescription       String
+  generatedAt          DateTime @default(now())
+
+  articleId String  @unique
+  article   Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+}
+
+// ─── Ads ─────────────────────────────────────────
+
+model Ad {
+  id          String      @id @default(cuid())
+  title       String
+  description String
+  imageUrl    String
+  targetUrl   String
+  advertiser  String
+  category    AdCategory
+  placement   AdPlacement
+  status      AdStatus    @default(draft)
+  startsAt    DateTime
+  endsAt      DateTime
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  impressions AdImpression[]
+  clicks      AdClick[]
+}
+
+enum AdStatus {
+  active
+  paused
+  expired
+  draft
+  pending_review
+}
+
+enum AdPlacement {
+  feed
+  sidebar
+  banner
+  video
+  story
+}
+
+enum AdCategory {
+  comercio_local
+  restaurantes
+  educacion
+  salud
+  eventos
+  tecnologia
+  servicios
+  turismo
+}
+
+model AdImpression {
+  id        String   @id @default(cuid())
+  page      String
+  timestamp DateTime @default(now())
+
+  adId String
+  ad   Ad     @relation(fields: [adId], references: [id], onDelete: Cascade)
+
+  @@index([adId])
+  @@index([timestamp])
+}
+
+model AdClick {
+  id        String   @id @default(cuid())
+  page      String
+  timestamp DateTime @default(now())
+
+  adId String
+  ad   Ad     @relation(fields: [adId], references: [id], onDelete: Cascade)
+
+  @@index([adId])
+  @@index([timestamp])
+}
+
+// ─── Users ───────────────────────────────────────
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  avatarUrl String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  interests     UserInterest[]
+  savedArticles SavedArticle[]
+  searchLogs    SearchLog[]
+}
+
+model UserInterest {
+  userId     String
+  categoryId String
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, categoryId])
+}
+
+model SavedArticle {
+  userId    String
+  articleId String
+  savedAt   DateTime @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  article Article @relation(fields: [articleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, articleId])
+}
+
+// ─── Search Logs ─────────────────────────────────
+
+model SearchLog {
+  id           String   @id @default(cuid())
+  query        String
+  resultsCount Int
+  timestamp    DateTime @default(now())
+
+  userId String?
+  user   User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([timestamp])
+}
+
+// ─── Sync Jobs ───────────────────────────────────
+
+model SyncJob {
+  id         String        @id @default(cuid())
+  sourceName String
+  sourceUrl  String
+  status     SyncJobStatus @default(pending)
+  startedAt  DateTime?
+  finishedAt DateTime?
+  itemsFound Int           @default(0)
+  itemsSaved Int           @default(0)
+  errors     String?
+  createdAt  DateTime      @default(now())
+}
+
+enum SyncJobStatus {
+  pending
+  running
+  completed
+  failed
+}
